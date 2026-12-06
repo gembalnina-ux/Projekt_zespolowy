@@ -1,0 +1,10 @@
+zmienna,kategoria,udzial_obserwowane_proc,udzial_imputowane_proc
+type,apartmentBuilding,23.8,24.1
+type,blockOfFlats,55.6,61.9
+type,tenement,20.6,14
+ownership,condominium,90.9,100
+ownership,cooperative,9.1,0
+building_material,brick,80.7,70.4
+building_material,concreteSlab,19.3,29.6
+has_elevator,no,49.8,71.3
+has_elevator,yes,50.2,28.7

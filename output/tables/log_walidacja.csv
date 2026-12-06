@@ -1,0 +1,7 @@
+etap,problem,decyzja,liczba,jednostka
+Audyt jakości (validate),Sprawdzenie reguł zakresów i zależności logicznych,Łączna liczba naruszeń reguł: 0,0,naruszenia reguł
+Duplikaty,Rekordy identyczne we wszystkich zmiennych poza obs_id,"Usunięto powtórzenia, pozostawiono pierwsze wystąpienie",141,rekordy
+Duplikaty,"Te same współrzędne, powierzchnia i cena, lecz różne pozostałe cechy",Nie usunięto - oznaczono zmienną possible_duplicate do dalszej oceny,427,rekordy
+Spójność kategorii,Wartość w zmiennej ownership z niespójnym kodowaniem (np. 'udział'),Zamieniono na NA,1,rekordy
+Błędy (errorlocate),Wartości łamiące reguły zakresów i zależności logicznych,Zamieniono na NA (bez zgadywania poprawnych wartości),0,komórki zamienione na NA
+Obserwacje odstające,Cena za m2 poza zakresem IQR liczonym w obrębie miasta,Nie usunięto - oznaczono zmienną outlier_price_m2 (wartości mogą być rzeczywiste),263,rekordy

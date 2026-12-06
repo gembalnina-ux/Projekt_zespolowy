@@ -1,0 +1,11 @@
+name,items,passes,fails,nNA
+powierzchnia_zakres,15521,15521,0,0
+liczba_pokoi,15521,15521,0,0
+cena_dodatnia,15521,15521,0,0
+pietro_nieujemne,15521,12707,0,2814
+liczba_pieter_budynku,15521,15329,0,192
+pietro_w_budynku,15521,12707,0,2814
+rok_budowy,15521,13020,0,2501
+szerokosc_geogr_polska,15521,15521,0,0
+dlugosc_geogr_polska,15521,15521,0,0
+odleglosc_od_centrum,15521,15521,0,0

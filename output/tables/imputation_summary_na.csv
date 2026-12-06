@@ -1,0 +1,28 @@
+zmienna,braki_przed,braki_po,uzupelniono,sposob
+city,0,0,0,bez braków
+type,3419,0,3419,MICE
+square_meters,0,0,0,bez braków
+rooms,0,0,0,bez braków
+floor,2781,0,2781,MICE
+floor_count,190,0,190,MICE
+build_year,2482,0,2482,MICE
+latitude,0,0,0,bez braków
+longitude,0,0,0,bez braków
+centre_distance,0,0,0,bez braków
+poi_count,0,0,0,bez braków
+school_distance,18,0,18,wartość 5 km (założenie)
+clinic_distance,57,0,57,wartość 5 km (założenie)
+post_office_distance,25,0,25,wartość 5 km (założenie)
+kindergarten_distance,22,0,22,wartość 5 km (założenie)
+restaurant_distance,37,0,37,wartość 5 km (założenie)
+college_distance,418,0,418,wartość 5 km (założenie)
+pharmacy_distance,26,0,26,wartość 5 km (założenie)
+ownership,1,0,1,MICE
+building_material,5943,0,5943,MICE
+condition,11715,0,11715,kategoria not_given
+has_parking_space,0,0,0,bez braków
+has_balcony,0,0,0,bez braków
+has_elevator,778,0,778,MICE
+has_security,0,0,0,bez braków
+has_storage_room,0,0,0,bez braków
+price,0,0,0,bez braków

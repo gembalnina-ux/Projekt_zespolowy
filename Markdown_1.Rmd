@@ -1,10 +1,470 @@
 ---
-title: "Markdown_1"
-output: html_document
+title: "Analiza cen ofertowych mieszkań w największych miastach Polski"
+author: "Nina, Paweł, Agata"
+date: "`r format(Sys.Date(), '%d.%m.%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    df_print: paged
 ---
-```{r}
-library(readr)
-apartments_pl_2023_08 <- read_csv("")
-View(apartments_pl_2023_08)
+
+```{r setup, include=FALSE}
+# Raport NIE powtarza obliczeń: czyta wyniki zapisane przez skrypty.
+# Wymagane: katalog główny projektu RStudio, wcześniej uruchomione skrypty
+# 01_wrangling_cleaning.R, 02_missing_analysis.R i 03_imputation.R (w tej kolejności).
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+library(tidyverse)
+library(knitr)
+
+# --- Wczytanie wyników skryptu 01 -------------------------------------------
+data_std           <- readRDS("data/processed/data_std.rds")
+data_clean         <- readRDS("data/processed/data_clean.rds")
+validation_summary <- read_csv("output/tables/validation_summary.csv", show_col_types = FALSE)
+log_walidacja      <- read_csv("output/tables/log_walidacja.csv",      show_col_types = FALSE)
+
+# --- Funkcje pomocnicze do formatowania liczb w tekście ---------------------
+fm <- function(x) format(x, big.mark = "\u00A0", scientific = FALSE, trim = TRUE)
+pr <- function(x, d = 1) format(round(x, d), decimal.mark = ",", nsmall = d, trim = TRUE)
+
+# Pobiera liczbę z wiersza rejestru zmian (po fragmencie tekstu)
+z_logu <- function(etap_wzor, problem_wzor = ".") {
+  log_walidacja %>%
+    filter(str_detect(etap, etap_wzor), str_detect(problem, problem_wzor)) %>%
+    pull(liczba)
+}
+
+# --- Liczby używane w tekście (wszystkie z plików wynikowych) ---------------
+n_przed        <- nrow(data_std)
+n_po           <- nrow(data_clean)
+n_zmiennych    <- ncol(data_std)
+n_miast        <- nlevels(data_std$city)
+n_regul        <- nrow(validation_summary)
+n_naruszen     <- sum(validation_summary$fails)
+n_dup_calk     <- z_logu("Duplikaty", "identyczne")
+n_dup_czesc    <- z_logu("Duplikaty", "Te same")
+n_niespojnych  <- z_logu("kategorii")
+n_nowych_na    <- z_logu("errorlocate")
+n_outlierow    <- z_logu("odstaj")
+udzial_outl    <- n_outlierow / n_po * 100
+
+# Opisy reguł walidacji (nazwy zgodne z validator() w skrypcie 01)
+opisy_regul <- c(
+  powierzchnia_zakres    = "Powierzchnia: 10–500 m²",
+  liczba_pokoi           = "Liczba pokoi ≥ 1",
+  cena_dodatnia          = "Cena > 0",
+  pietro_nieujemne       = "Piętro ≥ 0",
+  liczba_pieter_budynku  = "Liczba pięter budynku ≥ 1",
+  pietro_w_budynku       = "Piętro ≤ liczba pięter budynku",
+  rok_budowy             = "Rok budowy: 1800–2024",
+  szerokosc_geogr_polska = "Szerokość geograficzna: 49–55°",
+  dlugosc_geogr_polska   = "Długość geograficzna: 14–24,5°",
+  odleglosc_od_centrum   = "Odległość od centrum ≥ 0"
+)
+
+# Reguły, których część rekordów nie dała się ocenić z powodu braków
+reguly_nieocenialne <- validation_summary %>%
+  filter(nNA > 0) %>%
+  mutate(opis = opisy_regul[name]) %>%
+  pull(opis)
 ```
 
+# Wprowadzenie
+
+## Cel projektu
+
+Celem projektu jest wykonanie kompletnej i powtarzalnej analizy danych w języku R na przykładzie ogłoszeń sprzedaży mieszkań w Polsce. Analiza obejmuje cały proces: od przygotowania i oczyszczenia danych, przez ocenę i uzupełnienie braków, po opis rynku oraz model regresji wyjaśniający ceny ofertowe. Każde użyte narzędzie ma rozwiązywać konkretny problem napotkany w danych, a każda decyzja dotycząca danych jest zapisana i uzasadniona.
+
+## Dane
+
+Analizowany zbiór (`apartments_pl_2024_01.csv`) pochodzi z serwisu Kaggle (*Apartment Prices in Poland*). Zawiera ogłoszenia sprzedaży mieszkań w `r n_miast` największych miastach Polski ze stycznia 2024 roku. Jednostką obserwacji jest pojedyncze ogłoszenie, a zmienną objaśnianą jest cena ofertowa (`price`). Są to więc ceny z ogłoszeń, a nie ceny faktycznie uzyskane w transakcjach.
+
+Zbiór surowy liczy `r fm(n_przed)` ogłoszeń i `r n_zmiennych` zmiennych. Opisują one cechy mieszkania (powierzchnia, liczba pokoi, piętro), budynku (rok budowy, typ, materiał, stan), lokalizację (miasto, współrzędne, odległości do centrum i do punktów usługowych) oraz wyposażenie (np. winda, balkon, miejsce parkingowe).
+
+## Pytania badawcze
+
+1. Jak kształtują się ceny ofertowe mieszkań (łącznie i w przeliczeniu na m²) w poszczególnych miastach?
+2. Które cechy mieszkania, budynku i lokalizacji wiążą się z ceną ofertową?
+3. Jak duże i jakiego rodzaju są braki danych oraz jak sposób ich uzupełnienia wpływa na wyniki analizy?
+
+## Struktura raportu
+
+Rozdział 2 opisuje przygotowanie danych (*data wrangling*) i kontrolę ich jakości (*data cleansing*). Rozdział 3 poświęcono analizie braków danych i imputacji, rozdział 4 wizualizacji i analizie eksploracyjnej, a rozdział 5 modelowi regresji. Rozdział 6 zawiera podsumowanie i ograniczenia. Kod analizy znajduje się w osobnych skryptach w katalogu głównym projektu (`01_wrangling_cleaning.R`, `02_missing_analysis.R`, `03_imputation.R`), uruchamianych w tej kolejności; raport wczytuje zapisane wyniki i ich nie przelicza, co zapewnia powtarzalność.
+
+
+# Data wrangling i data cleansing
+
+Etap ten odpowiada skryptowi `01_wrangling_cleaning.R`. Dzieli się na dwie części. W pierwszej (*data wrangling*) dane są ujednolicane pod względem nazw i typów zmiennych, bez usuwania rekordów i bez poprawiania wartości. W drugiej (*data cleansing*) dane są sprawdzane pod kątem błędów i powtórzeń, a każda decyzja trafia do rejestru zmian.
+
+## Data wrangling: przygotowanie danych
+
+### Import i standaryzacja
+
+Oryginalny plik CSV (`data/apartments_pl_2024_01.csv`) nie jest nigdy modyfikowany; wszystkie przekształcenia wykonywane są na kopii w R. Przygotowanie obejmowało:
+
+- zmianę nazw z notacji `camelCase` na `snake_case` (np. `squareMeters` → `square_meters`) oraz kolumny `id` na identyfikator obserwacji `obs_id`,
+- usunięcie zbędnych spacji w zmiennych tekstowych,
+- nadanie właściwych typów: zmienne typu tak/nie (`has_*`) i kategoryczne (miasto, typ budynku, forma własności, materiał, stan) zapisano jako czynniki, a liczbę pokoi, piętro, liczbę pięter i rok budowy jako liczby całkowite,
+- sprawdzenie, że identyfikator `obs_id` jest unikalny (skrypt zatrzymałby się z błędem w przeciwnym razie).
+
+Po tym kroku zbiór nadal liczy `r fm(n_przed)` rekordów i `r n_zmiennych` zmiennych.
+
+### Słownik zmiennych
+
+Tabela przedstawia skrócony słownik zmiennych po standaryzacji.
+
+```{r slownik}
+slownik <- tribble(
+  ~Zmienna,                                  ~Opis,                                                                   ~Wartości,
+  "obs_id",                                  "identyfikator ogłoszenia",                                              "liczba całkowita",
+  "city",                                    "miasto (nazwy zapisane bez polskich znaków)",                           "15 miast",
+  "type",                                    "typ budynku",                                                           "blockOfFlats, apartmentBuilding, tenement",
+  "square_meters",                           "powierzchnia mieszkania (m²)",                                          "liczba",
+  "rooms",                                   "liczba pokoi",                                                          "liczba całkowita",
+  "floor, floor_count",                      "piętro mieszkania; liczba pięter w budynku",                            "liczby całkowite",
+  "build_year",                              "rok budowy",                                                            "liczba całkowita",
+  "latitude, longitude",                     "współrzędne geograficzne",                                              "liczby",
+  "centre_distance",                         "odległość od centrum miasta (km)",                                      "liczba",
+  "poi_count",                               "liczba punktów usługowych w pobliżu (POI)",                             "liczba całkowita",
+  "school_distance, clinic_distance, post_office_distance, kindergarten_distance, restaurant_distance, college_distance, pharmacy_distance",
+                                             "odległość do najbliższej: szkoły, przychodni, poczty, przedszkola, restauracji, uczelni, apteki (km)", "liczby",
+  "ownership",                               "forma własności",                                                       "condominium, cooperative",
+  "building_material",                       "materiał budynku",                                                      "brick, concreteSlab",
+  "condition",                               "stan mieszkania",                                                       "premium, low",
+  "has_parking_space, has_balcony, has_elevator, has_security, has_storage_room",
+                                             "wyposażenie: parking, balkon, winda, ochrona, komórka lokatorska",      "no, yes",
+  "price",                                   "cena ofertowa (zł); zmienna objaśniana",                                "liczba"
+)
+
+kable(slownik, caption = "Słownik zmiennych po standaryzacji (skrócony)")
+```
+
+Jednostki (cena w zł, odległości w km) przyjęto jako założenie; wymagają potwierdzenia w dokumentacji źródła danych.
+
+## Data cleansing: kontrola jakości
+
+### Przyjęte zasady
+
+Czyszczenie danych oparto na czterech zasadach:
+
+- każda zmiana jest uzasadniona i zapisana w rejestrze zmian (podrozdział 2.3),
+- wartości niemożliwe zamienia się na brak danych (`NA`), a nie „zgaduje" poprawnej wartości,
+- obserwacji odstających nie usuwa się automatycznie, ponieważ mogą być prawdziwe (np. mieszkania luksusowe),
+- rekordy, co do których nie ma pewności, że są błędne, są tylko oznaczane.
+
+### Audyt reguł poprawności
+
+Do zdefiniowania reguł poprawności i sprawdzenia danych użyto pakietu `validate`. Zakresy ustalono na podstawie wiedzy o rynku mieszkaniowym oraz o położeniu geograficznym Polski. Audyt obejmuje `r n_regul` reguł i został wykonany na zbiorze po standaryzacji (`r fm(n_przed)` rekordów).
+
+```{r audyt}
+audyt <- validation_summary %>%
+  mutate(Reguła = opisy_regul[name]) %>%
+  arrange(match(name, names(opisy_regul))) %>%
+  select(Reguła, Rekordów = items, Spełniona = passes,
+         Naruszona = fails, `Nie do oceny` = nNA)
+
+kable(audyt, format.args = list(big.mark = "\u00A0"),
+      caption = "Wyniki audytu reguł poprawności (przed usunięciem duplikatów)")
+```
+
+Łącznie wykryto `r n_naruszen` naruszeń reguł wśród rekordów, które dało się ocenić. Kolumna „Nie do oceny" nie oznacza błędów: to rekordy, w których reguły nie da się sprawdzić z powodu braku danych. Dotyczy to reguł: `r paste(reguly_nieocenialne, collapse = "; ")`. Braki danych są przedmiotem osobnej analizy w rozdziale 3, a po imputacji reguły zostaną sprawdzone ponownie.
+
+Funkcja `locate_errors()` z pakietu `errorlocate` wskazuje najmniejszy zestaw pól, które należałoby uznać za błędne, aby rekord spełniał wszystkie reguły. Zamiana tych pól na `NA` (`replace_errors()`) dała `r n_nowych_na` nowych braków; wartości nie były więc „zgadywane", a jedynie ewentualnie zastępowane brakiem.
+
+### Duplikaty
+
+Identyfikator `obs_id` jest unikalny, ale to samo ogłoszenie mogło zostać dodane kilkakrotnie pod różnymi identyfikatorami. Dlatego porównywano wszystkie zmienne poza `obs_id`:
+
+- **duplikaty całkowite** (wszystkie cechy identyczne): `r fm(n_dup_calk)` rekordów uznano za powtórzone ogłoszenia i usunięto, pozostawiając pierwsze wystąpienie,
+- **duplikaty częściowe** (te same współrzędne, powierzchnia i cena, ale różnice w pozostałych cechach, np. w brakach): `r fm(n_dup_czesc)` rekordów. Nie ma pewności, że są powtórzeniami, więc ich nie usunięto, a tylko oznaczono zmienną `possible_duplicate` do dalszej oceny.
+
+### Spójność kategorii
+
+Kategorie zmiennych tekstowych sprawdzono funkcjami pakietu `stringr`, wyszukując wartości zawierające znaki inne niż litery a–z (np. polskie litery), co wskazuje na niespójne kodowanie. W zmiennej `ownership` liczba takich rekordów wyniosła `r n_niespojnych` (wartość „udział", niepasująca do kategorii `condominium` ani `cooperative`). Zamieniono ją na `NA`, ponieważ nie da się jej jednoznacznie przypisać.
+
+### Zmienne pochodne
+
+Utworzono dwie zmienne pomocnicze:
+
+- `price_per_m2`: cena za metr kwadratowy, która umożliwia porównanie mieszkań o różnej powierzchni,
+- `area_category`: kategoria powierzchni (`r paste(levels(data_clean$area_category), collapse = "; ")`).
+
+### Obserwacje odstające
+
+Ceny w poszczególnych miastach znacznie się różnią, dlatego cenę za m² oceniano **osobno w każdym mieście** regułą IQR (rozstępu międzykwartylowego): obserwacja jest odstająca, gdy leży poniżej Q1 − 1,5·IQR lub powyżej Q3 + 1,5·IQR, gdzie Q1 i Q3 to pierwszy i trzeci kwartyl. W ten sposób oznaczono `r fm(n_outlierow)` obserwacje (`r pr(udzial_outl)`% zbioru) w zmiennej `outlier_price_m2`. Rysunek 1 pokazuje rozkład ceny za m² w miastach.
+
+```{r boxplot, out.width="85%", fig.align="center", fig.cap="Rysunek 1. Cena za m² w poszczególnych miastach (miasta uporządkowane według mediany)"}
+include_graphics("output/figures/boxplot_cena_m2_miasta.png")
+```
+
+Obserwacje odstające nie zostały usunięte ani zmienione. Mogą odpowiadać mieszkaniom rzeczywiście droższym lub tańszym od typowych (np. apartamentom), a w dalszej analizie mogą posłużyć do sprawdzenia, czy wyniki są od nich zależne.
+
+## Rejestr zmian
+
+Wszystkie decyzje dotyczące danych zapisano w rejestrze zmian (`log_walidacja.csv`), aby proces czyszczenia był przejrzysty i możliwy do odtworzenia.
+
+```{r log}
+log_walidacja %>%
+  select(Etap = etap, Problem = problem, Decyzja = decyzja,
+         Liczba = liczba, Jednostka = jednostka) %>%
+  kable(format.args = list(big.mark = "\u00A0"),
+        caption = "Rejestr zmian wprowadzonych podczas czyszczenia danych")
+```
+
+## Podsumowanie etapu
+
+W wyniku czyszczenia liczba obserwacji zmniejszyła się z `r fm(n_przed)` do `r fm(n_po)`; usunięto wyłącznie `r fm(n_dup_calk)` duplikatów całkowitych. Poza usunięciem duplikatów jedyną zmianą wartości była zamiana na `NA` niespójnych wartości w `ownership` (liczba rekordów: `r n_niespojnych`). Pozostałe problemy (`r fm(n_dup_czesc)` możliwych duplikatów częściowych i `r fm(n_outlierow)` obserwacji odstających) zostały jedynie oznaczone, a ich wpływ na wyniki zostanie oceniony w analizie wrażliwości.
+
+Zbiór po czyszczeniu (`data_clean.rds`) przekazano do analizy braków danych (rozdział 3). Braki widoczne już na tym etapie (m.in. w zmiennych `floor`, `build_year`, `condition`) nie zostały uzupełnione i wymagają osobnej analizy.
+
+
+# Braki danych i imputacja
+
+Etap ten odpowiada skryptom `02_missing_analysis.R` (rozpoznanie braków i porównanie metod) oraz `03_imputation.R` (końcowa imputacja). Rozdział opisuje skalę i wzorce braków, ocenę ich mechanizmu, decyzje dotyczące zmiennych szczególnych, wyniki porównania metod uzupełniania oraz uzasadnienie wyboru metody końcowej.
+
+Mechanizmy powstawania braków określa się skrótami: **MCAR** (braki całkowicie losowe, niezależne od jakichkolwiek zmiennych), **MAR** (braki losowe pod warunkiem zmiennych obserwowanych) i **MNAR** (braki zależne od samej brakującej wartości).
+
+```{r braki-setup, include=FALSE}
+# --- Wyniki skryptów 02 i 03 -------------------------------------------------
+missing_summary       <- read_csv("output/tables/missing_summary.csv",           show_col_types = FALSE)
+missing_by_city       <- read_csv("output/tables/missing_by_city.csv",           show_col_types = FALSE)
+missing_vs_observed   <- read_csv("output/tables/missing_vs_observed.csv",       show_col_types = FALSE)
+simulation_results    <- read_csv("output/tables/simulation_results.csv",        show_col_types = FALSE)
+floor_kontrola        <- read_csv("output/tables/floor_kontrola.csv",            show_col_types = FALSE)
+diag_liczbowe         <- read_csv("output/tables/imputacja_diag_liczbowe.csv",   show_col_types = FALSE)
+diag_kategoryczne     <- read_csv("output/tables/imputacja_diag_kategoryczne.csv", show_col_types = FALSE)
+imputation_summary_na <- read_csv("output/tables/imputation_summary_na.csv",     show_col_types = FALSE)
+missing_cases_top     <- read_csv("output/tables/missing_cases_top.csv",         show_col_types = FALSE)
+
+# Zbiór zmiennych merytorycznych (jak w skrypcie 02)
+dane_braki <- data_clean %>%
+  select(-obs_id, -possible_duplicate, -outlier_price_m2, -price_per_m2, -area_category)
+
+n_zm            <- ncol(dane_braki)
+n_zm_braki      <- sum(missing_summary$liczba_brakow > 0)
+proc_kompletnych <- mean(complete.cases(dane_braki)) * 100
+n_fc_bez_f      <- sum(is.na(data_clean$floor_count) & !is.na(data_clean$floor))
+
+# Pomocnicze funkcje do pobierania liczb z tabel wynikowych
+braki_proc <- function(z) missing_summary$udzial_brakow_proc[missing_summary$zmienna == z]
+sv <- function(z, m, p, k) {
+  i <- simulation_results$zmienna == z & simulation_results$metoda == m &
+       simulation_results$procent_ukrytych == p
+  simulation_results[[k]][i]
+}
+# RMSE losowania bez żadnej informacji (ok. sqrt(2) * RMSE średniej) -
+# punkt odniesienia dla metod losujących (PMM, hot-deck)
+rmse_bez_inf <- function(z, p) sqrt(2) * sv(z, "srednia_lub_dominanta", p, "RMSE")
+dn <- function(z, k) diag_liczbowe[[k]][diag_liczbowe$zmienna == z]
+dk <- function(z, kat, k) {
+  diag_kategoryczne[[k]][diag_kategoryczne$zmienna == z & diag_kategoryczne$kategoria == kat]
+}
+
+# Miasta o skrajnych udziałach braków
+mx_cond  <- missing_by_city[which.max(missing_by_city$condition), ]
+mn_cond  <- missing_by_city[which.min(missing_by_city$condition), ]
+mx_byear <- missing_by_city[which.max(missing_by_city$build_year), ]
+mn_byear <- missing_by_city[which.min(missing_by_city$build_year), ]
+nazwa_miasta <- function(x) str_to_title(as.character(x))
+
+# Test zależności braków od zmiennych obserwowanych
+n_p_male   <- sum(missing_vs_observed$p_wartosc_testu_LR < 0.001)
+n_testow   <- nrow(missing_vs_observed)
+r2_college <- missing_vs_observed$pseudo_R2_McFadden[missing_vs_observed$zmienna == "college_distance"]
+r2_pozostale_max <- max(missing_vs_observed$pseudo_R2_McFadden[missing_vs_observed$zmienna != "college_distance"])
+
+# Odległości do punktów usługowych (bez centre_distance)
+odl_5km <- c("school_distance", "clinic_distance", "post_office_distance",
+             "kindergarten_distance", "restaurant_distance", "college_distance",
+             "pharmacy_distance")
+max_odl <- sapply(data_clean[odl_5km], max, na.rm = TRUE)
+max_centrum <- max(data_clean$centre_distance, na.rm = TRUE)
+
+# Liczby wartości uzupełnionych poszczególnymi sposobami
+n_cond_ng  <- imputation_summary_na$uzupelniono[imputation_summary_na$zmienna == "condition"]
+n_odl_5km  <- sum(imputation_summary_na$uzupelniono[imputation_summary_na$sposob == "wartość 5 km (założenie)"])
+n_mice     <- sum(imputation_summary_na$uzupelniono[imputation_summary_na$sposob == "MICE"])
+zm_mice    <- imputation_summary_na$zmienna[imputation_summary_na$sposob == "MICE"]
+m_imp      <- nrow(floor_kontrola)
+
+# Średnia liczba kondygnacji: rekordy z brakiem has_elevator vs ze znaną wartością
+fc_brak_windy <- mean(data_clean$floor_count[is.na(data_clean$has_elevator)], na.rm = TRUE)
+fc_jest_winda <- mean(data_clean$floor_count[!is.na(data_clean$has_elevator)], na.rm = TRUE)
+```
+
+## Skala braków
+
+Spośród `r n_zm` zmiennych merytorycznych `r n_zm_braki` zawiera co najmniej jeden brak. Zdecydowanie najwięcej braków mają `condition` (`r pr(braki_proc("condition"), 2)`%) i `building_material` (`r pr(braki_proc("building_material"), 2)`%), następnie `type` (`r pr(braki_proc("type"), 2)`%), `floor` (`r pr(braki_proc("floor"), 2)`%) i `build_year` (`r pr(braki_proc("build_year"), 2)`%). W pozostałych zmiennych udział braków jest niewielki. Kompletnych jest tylko `r pr(proc_kompletnych)`% rekordów, więc usunięcie rekordów z brakami (analiza przypadków kompletnych) pozbawiłoby analizę większości danych.
+
+```{r braki-tab}
+missing_summary %>%
+  filter(liczba_brakow > 0) %>%
+  arrange(desc(liczba_brakow)) %>%
+  select(Zmienna = zmienna, `Liczba braków` = liczba_brakow,
+         `Udział braków (%)` = udzial_brakow_proc) %>%
+  kable(format.args = list(big.mark = "\u00A0", decimal.mark = ","),
+        caption = "Zmienne z brakami danych (po czyszczeniu)")
+```
+
+```{r braki-rys, out.width="75%", fig.align="center", fig.cap="Rysunek 2. Udział braków danych w zmiennych"}
+include_graphics("output/figures/braki_udzial_zmienne.png")
+```
+
+Najwięcej braków w pojedynczym rekordzie wynosi `r max(missing_cases_top$n_brakow)` (na `r n_zm` zmiennych merytorycznych). Tabela przedstawia 10 rekordów z największą liczbą braków.
+
+```{r braki-top}
+missing_cases_top %>%
+  mutate(city = str_to_title(city)) %>%
+  select(Identyfikator = obs_id, Miasto = city, `Liczba braków` = n_brakow) %>%
+  kable(caption = "Rekordy z największą liczbą braków danych")
+```
+
+## Wzorce braków
+
+Rysunek 3 przedstawia 15 najczęstszych wzorców współwystępowania braków, czyli kombinacji zmiennych, które w tym samym rekordzie są jednocześnie brakujące. Pozwala to ocenić, czy braki w różnych zmiennych występują razem. Zmienna `floor_count` jest brakująca przy znanej wartości `floor` w `r n_fc_bez_f` rekordach, co oznacza, że braki liczby pięter budynku występują wyłącznie razem z brakami piętra mieszkania.
+
+```{r wzorce, out.width="95%", fig.align="center", fig.cap="Rysunek 3. 15 najczęstszych wzorców współwystępowania braków (pole pomarańczowe = brak). Nad kolumnami podano nazwy zmiennych, po prawej liczbę braków we wzorcu. Liczby pod kolumnami dotyczą tylko rekordów z tych 15 wzorców, a nie całego zbioru"}
+include_graphics("output/figures/braki_wzorce.png")
+```
+
+Braki są też nierównomiernie rozłożone między miastami. Udział braków `condition` wynosi od `r pr(mn_cond$condition)`% (`r nazwa_miasta(mn_cond$city)`) do `r pr(mx_cond$condition)`% (`r nazwa_miasta(mx_cond$city)`), a `build_year` od `r pr(mn_byear$build_year)`% (`r nazwa_miasta(mn_byear$city)`) do `r pr(mx_byear$build_year)`% (`r nazwa_miasta(mx_byear$city)`). Wskazuje to, że braki nie powstały zupełnie losowo.
+
+## Ocena mechanizmu braków
+
+Mechanizmu braków nie da się udowodnić statystycznie, ale można sprawdzić, czy występowanie braku zależy od zmiennych kompletnych (miasto, powierzchnia, liczba pokoi, cena, odległość od centrum, liczba punktów usługowych). Dla każdej zmiennej z brakami zbudowano regresję logistyczną, w której zmienną objaśnianą jest wskaźnik braku (1 = brak), i wykonano test ilorazu wiarygodności (LR) hipotezy, że żadna ze zmiennych kompletnych nie wyjaśnia braku. Miarą siły zależności jest pseudo-R² McFaddena.
+
+```{r mechanizm}
+missing_vs_observed %>%
+  mutate(p = ifelse(p_wartosc_testu_LR < 0.001, "< 0,001",
+                    format(p_wartosc_testu_LR, digits = 3, decimal.mark = ","))) %>%
+  select(Zmienna = zmienna, `Udział braków (%)` = udzial_brakow_proc,
+         `p-wartość (test LR)` = p, `Pseudo-R² McFaddena` = pseudo_R2_McFadden) %>%
+  kable(format.args = list(decimal.mark = ","),
+        caption = "Zależność wystąpienia braku od zmiennych kompletnych")
+```
+
+W `r n_p_male` z `r n_testow` przypadków wartość p jest mniejsza niż 0,001, zatem hipotezę MCAR należy odrzucić: braki zależą od zmiennych obserwowanych. Przy tak dużej próbie test odrzuca MCAR niemal zawsze, dlatego ważniejsza jest siła zależności. Jest ona niewielka dla większości zmiennych (pseudo-R² nie większe niż `r pr(r2_pozostale_max, 3)`). Dane nie pozwalają odróżnić MAR od MNAR, ponieważ różnica dotyczy wartości, których nie obserwujemy. Dlatego MAR przyjęto jako założenie robocze, które umożliwia imputację metodą MICE. Wyjątkiem jest `college_distance` (pseudo-R² `r pr(r2_college, 2)`): braki tej zmiennej są w dużej mierze przewidywalne ze zmiennych kompletnych. Wraz z obserwacją, że odległości do punktów usługowych mają górną granicę (podrozdział 3.4), uzasadnia to ostrożne założenie o braku strukturalnym (możliwe MNAR), którego dane same nie potwierdzają.
+
+## Decyzje dotyczące zmiennych szczególnych
+
+Przed wyborem metody uzupełniania podjęto trzy decyzje dotyczące zmiennych, dla których standardowa imputacja byłaby wątpliwa.
+
+**Stan mieszkania (`condition`).** Zmienna ma `r pr(braki_proc("condition"), 1)`% braków (`r fm(n_cond_ng)` rekordów) i tylko dwie kategorie. Uzupełnienie tak dużej części zmiennej oznaczałoby, że większość jej wartości powstaje z modelu, a nie z danych. Brak potraktowano więc jako osobną kategorię `not_given` („nie podano"). Zmienna `condition` pozostaje dzięki temu zwykłym predyktorem w imputacji pozostałych zmiennych i w modelu regresji. Ponieważ udział braków silnie zależy od miasta, kategoria `not_given` może częściowo odzwierciedlać zwyczaje wypełniania ogłoszeń, a nie rzeczywisty stan mieszkania; interpretacja jej współczynnika wymaga ostrożności.
+
+**Odległości do punktów usługowych.** Siedem odległości (szkoła, przychodnia, poczta, przedszkole, restauracja, uczelnia, apteka) ma górną granicę wartości od `r pr(min(max_odl), 2)` do `r pr(max(max_odl), 2)` km, podczas gdy odległość od centrum sięga `r pr(max_centrum, 1)` km. Wygląda to na ograniczenie promienia wyszukiwania w źródle danych. Przyjęto więc **założenie**, że brak oznacza „brak obiektu w promieniu 5 km", i zastąpiono braki wartością 5 (`r fm(n_odl_5km)` wartości). Jest to założenie, a nie fakt z danych, i wymaga potwierdzenia w dokumentacji źródła. Alternatywą jest imputacja, która losuje wartości poniżej 5 km i tym samym zaniżałaby odległości.
+
+**Piętro i liczba pięter.** Obie zmienne są uzupełniane osobno, więc po imputacji piętro mogło przekraczać liczbę pięter budynku. Warunek `floor ≤ floor_count` wymuszono po imputacji (podrozdział 3.7).
+
+## Porównanie metod uzupełniania braków
+
+Aby wybrać metodę, przeprowadzono eksperyment. Z rekordów, w których zmienna jest znana, wylosowano 3000 obserwacji, celowo ukryto 10% lub 30% jej wartości, uzupełniono je trzema metodami i porównano z wartościami prawdziwymi. Eksperyment powtórzono trzykrotnie, a wyniki uśredniono. Porównywano:
+
+- **średnią (zmienne liczbowe) lub dominantę (kategoryczne)**: najprostszy punkt odniesienia,
+- **hot-deck**: uzupełnienie wartością pobraną od losowego „dawcy" z tego samego miasta,
+- **PMM** (*predictive mean matching*, dopasowanie do średniej predykcyjnej) w ramach **MICE** (*multiple imputation by chained equations*, wielokrotna imputacja równaniami łańcuchowymi): wartość jest losowana spośród rzeczywistych wartości od rekordów o podobnej wartości przewidywanej z modelu; dla zmiennych kategorycznych użyto w MICE regresji logistycznej lub wielomianowej. W eksperymencie MICE korzysta z tych samych 13 predyktorów i tych samych metod co imputacja końcowa (podrozdział 3.7), więc ocenia dokładnie tę procedurę, która została później zastosowana.
+
+Jakość oceniano trzema miarami: **RMSE** (pierwiastek błędu średniokwadratowego: im mniej, tym dokładniejsze odtworzenie wartości prawdziwych), **trafnością** (odsetek poprawnie odtworzonych kategorii) oraz **zniekształceniem rozkładu** kategorii (0 oznacza brak zmian udziałów).
+
+Wyniki eksperymentu mają charakter orientacyjny. Wartości ukrywano celowo i całkowicie losowo (MCAR), natomiast rzeczywiste braki nie są MCAR (podrozdział 3.3). Ponadto eksperyment oparto na losowych próbach 3000 rekordów i trzech powtórzeniach.
+
+```{r sym-tab}
+sim_tab <- simulation_results %>%
+  pivot_longer(c(RMSE, trafnosc, zniekszt_rozkladu),
+               names_to = "miara", values_to = "wartosc", values_drop_na = TRUE) %>%
+  mutate(
+    zmienna = factor(zmienna, levels = c("build_year", "floor", "college_distance",
+                                         "building_material", "type")),
+    miara   = factor(miara,
+                     levels = c("RMSE", "trafnosc", "zniekszt_rozkladu"),
+                     labels = c("RMSE", "Trafność", "Zniekształcenie rozkładu")),
+    metoda  = factor(metoda, levels = c("srednia_lub_dominanta", "hotdeck", "mice"),
+                     labels = c("Średnia/dominanta", "Hot-deck", "PMM/MICE")),
+    kol     = paste0(metoda, ", ", procent_ukrytych, "%")
+  ) %>%
+  arrange(zmienna, miara, metoda, procent_ukrytych) %>%
+  select(zmienna, miara, kol, wartosc) %>%
+  pivot_wider(names_from = kol, values_from = wartosc) %>%
+  rename(Zmienna = zmienna, Miara = miara)
+
+kable(sim_tab, digits = 3, format.args = list(decimal.mark = ","),
+      caption = "Wyniki porównania metod uzupełniania braków (średnia z 3 powtórzeń; ukryte 10% i 30% wartości)")
+```
+
+**Zmienne liczbowe.** Dla `build_year` najniższy błąd ma PMM (RMSE `r pr(sv("build_year", "mice", 10, "RMSE"))` przy ukryciu 10% wartości), niższy niż średnia (`r pr(sv("build_year", "srednia_lub_dominanta", 10, "RMSE"))`) i hot-deck (`r pr(sv("build_year", "hotdeck", 10, "RMSE"))`). Dla `floor` i `college_distance` najniższe RMSE ma średnia, a PMM jest od niej nieznacznie gorsze (`floor`: `r pr(sv("floor", "mice", 10, "RMSE"), 2)` wobec `r pr(sv("floor", "srednia_lub_dominanta", 10, "RMSE"), 2)`; `college_distance`: `r pr(sv("college_distance", "mice", 10, "RMSE"), 2)` wobec `r pr(sv("college_distance", "srednia_lub_dominanta", 10, "RMSE"), 2)`). Hot-deck ma najwyższe RMSE dla wszystkich trzech zmiennych.
+
+Przewaga średniej nad PMM nie świadczy o słabości PMM. Metoda, która losuje wartość, ma z konstrukcji wyższy błąd punktowy niż wstawienie średniej, dopóki model nie wyjaśnia ponad połowy zmienności. Losowanie bez żadnej informacji dałoby RMSE około √2 razy większe niż średnia: `r pr(rmse_bez_inf("floor", 10), 2)` dla `floor` i `r pr(rmse_bez_inf("college_distance", 10), 2)` dla `college_distance`. PMM jest od tego poziomu wyraźnie lepsze, więc predyktory niosą istotną informację. Średnia wstawia też tę samą wartość we wszystkie braki, więc nie odtwarza zmienności zmiennej.
+
+```{r rmse-rys, out.width="95%", fig.align="center", fig.cap="Rysunek 4. Błąd odtworzenia ukrytych wartości (RMSE) dla zmiennych liczbowych; im niższy słupek, tym dokładniejsza metoda"}
+include_graphics("output/figures/symulacja_rmse.png")
+```
+
+**Zmienne kategoryczne.** Najwyższy odsetek trafnie odtworzonych kategorii ma MICE (przy ukryciu 10% wartości `r pr(sv("building_material", "mice", 10, "trafnosc") * 100, 0)`% dla `building_material` i `r pr(sv("type", "mice", 10, "trafnosc") * 100, 0)`% dla `type`), wyższy niż dominanta (`r pr(sv("building_material", "srednia_lub_dominanta", 10, "trafnosc") * 100, 0)`% i `r pr(sv("type", "srednia_lub_dominanta", 10, "trafnosc") * 100, 0)`%), która zawsze wybiera kategorię najczęstszą. Dominanta najbardziej zniekształca rozkład: przy ukryciu 30% wartości `r pr(sv("building_material", "srednia_lub_dominanta", 30, "zniekszt_rozkladu"), 3)` dla `building_material` i `r pr(sv("type", "srednia_lub_dominanta", 30, "zniekszt_rozkladu"), 3)` dla `type`, wobec `r pr(sv("building_material", "mice", 30, "zniekszt_rozkladu"), 3)` i `r pr(sv("type", "mice", 30, "zniekszt_rozkladu"), 3)` dla MICE. Hot-deck ma najniższą trafność.
+
+```{r kat-rys, out.width="90%", fig.align="center", fig.cap="Rysunek 5. Odsetek trafnie odtworzonych kategorii (zmienne kategoryczne)"}
+include_graphics("output/figures/symulacja_kategoryczne.png")
+```
+
+## Wybór metody imputacji
+
+Do końcowej imputacji wybrano **wielokrotną imputację metodą MICE**: PMM dla zmiennych liczbowych oraz regresję logistyczną (dwie kategorie) lub wielomianową (więcej kategorii) dla zmiennych kategorycznych. Uzasadnienie jest następujące.
+
+1. **Zachowanie zmienności i rozkładów.** Średnia i dominanta zastępują braki jedną wartością: eliminują zmienność (sd = 0) i zniekształcają udziały kategorii. Wnioskowanie statystyczne na takich danych zaniżałoby niepewność wyników. PMM zachowuje zmienność i kształt rozkładu, a MICE praktycznie nie zniekształca udziałów kategorii.
+2. **Dokładność.** MICE ma najniższe RMSE dla `build_year` i najwyższą trafność dla obu zmiennych kategorycznych. Hot-deck ma najwyższe RMSE dla wszystkich zmiennych liczbowych i najniższą trafność dla kategorycznych, więc nie daje przewagi, która uzasadniałaby jego użycie.
+3. **Wielokrotna imputacja uwzględnia niepewność.** Zamiast jednego uzupełnionego zbioru tworzy się kilka (`r m_imp`), model regresji szacuje się na każdym z nich i łączy wyniki (reguły Rubina), dzięki czemu błędy standardowe odzwierciedlają to, że wartości uzupełnione nie są znane na pewno.
+4. **Ograniczenie wyniku.** Dla `floor` i `college_distance` PMM ma nieco wyższe RMSE niż średnia. Tego należy się spodziewać, bo metoda losująca ma z konstrukcji wyższy błąd punktowy niż wstawienie średniej, dopóki model nie wyjaśnia ponad połowy zmienności. Względem losowania bez żadnej informacji PMM jest wyraźnie lepsze, więc predyktory niosą istotną informację. Wartości uzupełnione pozostają jednak losowaniem warunkowym, a nie dokładnym odtworzeniem prawdziwych wartości (podrozdział 3.8).
+
+## Końcowa imputacja
+
+Imputacji dokonano w pakiecie `mice` z następującymi ustawieniami: `r m_imp` zbiorów uzupełnionych, 15 iteracji, parametr `ridge = 0,01` stabilizujący obliczenia przy współliniowości predyktorów (przy imputacji `floor` i `floor_count` mice zgłasza w `loggedEvents` ostrzeżenia o możliwej współliniowości i stosuje karę ridge; ostrzeżenia te mogą oznaczać niewielką niestabilność wyników między uruchomieniami). Predyktorami były: miasto, powierzchnia, liczba pokoi, piętro, liczba pięter, rok budowy, odległość od centrum, liczba punktów usługowych, typ budynku, forma własności, materiał, stan oraz cena. Cenę włączono jako predyktor, aby nie osłabić jej związków z pozostałymi zmiennymi w późniejszym modelu. Metodą MICE uzupełniono `r fm(n_mice)` wartości w zmiennych: `r paste(zm_mice, collapse = ", ")`; pozostałe braki obsłużono zgodnie z podrozdziałem 3.4. Po imputacji żaden ze zbiorów nie zawiera braków. Tabela zestawia liczbę braków przed i po uzupełnieniu.
+
+```{r braki-przed-po}
+imputation_summary_na %>%
+  filter(braki_przed > 0) %>%
+  arrange(desc(braki_przed)) %>%
+  select(Zmienna = zmienna, `Braki przed` = braki_przed,
+         `Braki po` = braki_po, `Sposób uzupełnienia` = sposob) %>%
+  kable(format.args = list(big.mark = " "),
+        caption = "Braki danych przed i po uzupełnieniu")
+```
+
+**Warunek `floor ≤ floor_count`.** Przed korektą w poszczególnych zbiorach było od `r min(floor_kontrola$naruszenia_przed)` do `r max(floor_kontrola$naruszenia_przed)` rekordów, w których piętro przekraczało liczbę pięter budynku. Po ograniczeniu piętra do liczby pięter budynku liczba takich rekordów wynosi `r max(floor_kontrola$naruszenia_po)` we wszystkich zbiorach. Skrypt zawiera także kontrolę zakresów (rok budowy, piętro, liczba pięter) i kończy się błędem, jeśli któryś zostałby przekroczony.
+
+**Diagnostyka wartości imputowanych.** Tabela porównuje wartości obserwowane z imputowanymi (we wszystkich zbiorach łącznie).
+
+```{r diag-tab}
+tab_diag <- bind_rows(
+  diag_liczbowe %>% transmute(zmienna, miara = "średnia",
+                              Obserwowane = srednia_obserwowane, Imputowane = srednia_imputowane),
+  diag_liczbowe %>% transmute(zmienna, miara = "odchylenie standardowe",
+                              Obserwowane = sd_obserwowane, Imputowane = sd_imputowane),
+  diag_kategoryczne %>% transmute(zmienna, miara = paste0("udział: ", kategoria, " (%)"),
+                                  Obserwowane = udzial_obserwowane_proc,
+                                  Imputowane = udzial_imputowane_proc)
+) %>%
+  mutate(zmienna = factor(zmienna, levels = unique(c(diag_liczbowe$zmienna, diag_kategoryczne$zmienna)))) %>%
+  arrange(zmienna) %>%
+  rename(Zmienna = zmienna, Miara = miara)
+
+kable(tab_diag, digits = 2, format.args = list(decimal.mark = ","),
+      caption = "Wartości obserwowane i imputowane")
+```
+
+Wartości imputowane różnią się od obserwowanych. Średni rok budowy wynosi `r pr(dn("build_year", "srednia_imputowane"), 0)` wobec `r pr(dn("build_year", "srednia_obserwowane"), 0)`, średnie piętro `r pr(dn("floor", "srednia_imputowane"), 2)` wobec `r pr(dn("floor", "srednia_obserwowane"), 2)`, a udział mieszkań bez windy (`has_elevator` = no) `r pr(dk("has_elevator", "no", "udzial_imputowane_proc"))`% wobec `r pr(dk("has_elevator", "no", "udzial_obserwowane_proc"))`%. Kierunek różnic (starsze budynki, niższe piętra, częściej bez windy) można wyjaśnić cechami obserwowanymi: rekordy bez informacji o windzie dotyczą średnio niższych budynków (`r pr(fc_brak_windy)` wobec `r pr(fc_jest_winda)` kondygnacji). Jest to zgodne z założeniem MAR, a różnice nie muszą świadczyć o błędzie imputacji. Odchylenie standardowe `floor` wśród wartości imputowanych (`r pr(dn("floor", "sd_imputowane"), 2)`) jest niższe niż wśród obserwowanych (`r pr(dn("floor", "sd_obserwowane"), 2)`), co częściowo wynika z ograniczenia piętra do liczby pięter budynku. Rysunek 6 pokazuje rozkład roku budowy: kształt rozkładu wartości imputowanych jest podobny do obserwowanych, ale przesunięty w stronę starszych budynków. Wykres zbieżności łańcuchów MICE (`output/figures/imputacja_trace.png`) nie wykazuje wyraźnego trendu, jednak przy 15 iteracjach nie stanowi dowodu zbieżności.
+
+```{r gestosc-rys, out.width="80%", fig.align="center", fig.cap="Rysunek 6. Rok budowy: wartości obserwowane i imputowane"}
+include_graphics("output/figures/imputacja_gestosc_build_year.png")
+```
+
+## Ograniczenia
+
+- **Niepewność wartości uzupełnionych.** Predyktory niosą istotną informację (PMM jest wyraźnie lepsze od losowania bez informacji, a dla `build_year` lepsze także od średniej), ale uzupełnione wartości `floor` i `build_year` pozostają losowaniem warunkowym. Dla `floor_count` nie przeprowadzono eksperymentu. Wielokrotna imputacja uwzględnia tę niepewność w błędach standardowych.
+- **Mechanizm braków.** MAR jest założeniem, którego nie da się sprawdzić; nie wykluczono MNAR.
+- **Założenie 5 km.** Zastąpienie braków odległości wartością 5 km zależy od niepotwierdzonej hipotezy o ograniczeniu promienia w źródle danych.
+- **Kategoria `not_given`.** Odzwierciedla w części sposób wypełniania ogłoszeń, a nie wyłącznie stan mieszkań.
+- **Charakter orientacyjny eksperymentu.** Wartości ukrywano celowo i całkowicie losowo (MCAR), choć rzeczywiste braki MCAR nie są. Symulacja oparta jest na losowych próbach 3000 rekordów i trzech powtórzeniach. Zmienną `college_distance` uwzględniono w eksperymencie, ale ostatecznie jej braki zastąpiono wartością 5 km (podrozdział 3.4).
+
+Wpływ tych decyzji na wyniki regresji zostanie sprawdzony w analizie wrażliwości (rozdział 5).
+
+<!-- Rozdziały 4-6 zostaną dopisane po zatwierdzeniu rozdziałów 1-3. -->

@@ -1,0 +1,9 @@
+zmienna,udzial_brakow_proc,p_wartosc_testu_LR,pseudo_R2_McFadden
+type,22.2,9.599999999999998e-55,0.019
+floor,18.1,1.01e-20,0.01
+floor_count,1.2,1.26e-6,0.031
+build_year,16.1,1.3199999999999994e-199,0.073
+building_material,38.6,4.159999999999998e-230,0.056
+condition,76.2,7.099999999999998e-208,0.061
+has_elevator,5.1,1.15e-36,0.036
+college_distance,2.7,0,0.52
