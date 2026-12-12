@@ -46,8 +46,8 @@ Pliki pośrednie w `data/processed/`:
 |---|---|---|
 | `data_std.rds` | 01 | dane po standaryzacji nazw i typów |
 | `data_clean.rds` | 01 | dane po czyszczeniu (bez duplikatów, z oznaczeniami) |
-| `mice_object.rds` | 03 | obiekt `mids` z pakietu `mice` |
-| `data_imputed.rds` | 03 | zbiory danych po imputacji |
+| `mice_object.rds` | 03 | obiekt `mids` z pakietu `mice` zawierający 5 zbiorów uzupełnionych; na nich opiera się wnioskowanie statystyczne (wyniki łączone regułami Rubina) |
+| `data_imputed.rds` | 03 | jeden pomocniczy zbiór uzupełniony (do podglądu i prostych zestawień) |
 
 ## Wymagania
 
