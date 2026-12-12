@@ -29,6 +29,7 @@ Zbiór `data/apartments_pl_2024_01.csv` pochodzi z serwisu Kaggle (*Apartment Pr
 ├── 02_missing_analysis.R       # analiza braków danych i porównanie metod imputacji
 ├── 03_imputation.R             # końcowa imputacja (MICE)
 ├── 04_eda_wizualizacje.R       # wizualizacja i analiza opisowa
+├── README.md                   # opis projektu (ten plik)
 ├── Markdown_1.Rmd              # raport R Markdown
 ├── Projekt_zespolowy.Rproj     # projekt RStudio
 ├── data/
@@ -62,7 +63,7 @@ install.packages(c("tidyverse", "knitr", "rmarkdown", "validate", "errorlocate",
 
 1. Otwórz `Projekt_zespolowy.Rproj` w RStudio, aby katalogiem roboczym był katalog główny repozytorium (wszystkie ścieżki w skryptach są względne).
 2. Uruchom skrypty w kolejności:
-   1. `01_wrangling_cleaning.R` (przy wczytywaniu danych wskaż plik `data/apartments_pl_2024_01.csv`),
+   1. `01_wrangling_cleaning.R` (wczytuje dane surowe z `data/apartments_pl_2024_01.csv`),
    2. `02_missing_analysis.R`,
    3. `03_imputation.R`,
    4. `04_eda_wizualizacje.R`.
@@ -76,9 +77,24 @@ install.packages(c("tidyverse", "knitr", "rmarkdown", "validate", "errorlocate",
 2. Data wrangling i data cleansing
 3. Braki danych i imputacja
 4. Wizualizacja i analiza opisowa
-5. Wnioskowanie statystyczne
+5. Wnioskowanie statystyczne (testy statystyczne i model regresji)
 6. Podsumowanie i wnioski końcowe
 
 ## Praca zespołowa
 
-Prace prowadzono w repozytorium GitHub z wykorzystaniem gałęzi poszczególnych członków zespołu (`Nina`, `Pawel`, `Agata`), scalanych do gałęzi `main`. Historia zmian jest dostępna w zakładce *Commits*.
+### Podział pracy
+
+| Osoba | Zakres |
+|---|---|
+| **Nina** (liderka) | skrypty 01–03 (przygotowane wspólnie przez zespół jako baza projektu), README, rozdział 4 (wizualizacja i analiza opisowa, skrypt `04_eda_wizualizacje.R`), przegląd kodu i scalanie pull requestów, publikacja raportu |
+| **Paweł** | rozdział 5 (testy statystyczne i model regresji), poprawka ścieżki wczytywania danych w skrypcie 01 |
+| **Agata** | wnioski z rozdziału 3 (podrozdział 3.9), rozdział 6 (podsumowanie i wnioski końcowe) |
+
+### Sposób pracy z Git i GitHub
+
+1. Każdy członek zespołu pracuje na własnej gałęzi (`Nina`, `Pawel`, `Agata`) i regularnie zapisuje postępy w commitach.
+2. Gotową część zespół zgłasza jako pull request do gałęzi `main`.
+3. Liderka przegląda zmiany (code review) i scala pull request do `main`.
+4. Przed rozpoczęciem nowej części każdy aktualizuje swoją gałąź o najnowszy stan `main`.
+
+Historia zmian jest dostępna w zakładce *Commits*, a przebieg przeglądów w zakładce *Pull requests*.
