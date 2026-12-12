@@ -86,9 +86,9 @@ install.packages(c("tidyverse", "knitr", "rmarkdown", "validate", "errorlocate",
 
 | Osoba | Zakres |
 |---|---|
-| **Nina** (liderka) | skrypty 01–03 (przygotowane wspólnie przez zespół jako baza projektu), README, rozdział 4 (wizualizacja i analiza opisowa, skrypt `04_eda_wizualizacje.R`), przegląd kodu i scalanie pull requestów, publikacja raportu |
+| **Nina** (liderka) | skrypty 01–03, rozdziały 1-3 w raporcie markdown, przegląd kodu i scalanie pull requestów, publikacja raportu |
 | **Paweł** | rozdział 5 (testy statystyczne i model regresji), poprawka ścieżki wczytywania danych w skrypcie 01 |
-| **Agata** | wnioski z rozdziału 3 (podrozdział 3.9), rozdział 6 (podsumowanie i wnioski końcowe) |
+| **Agata** | wnioski z rozdziału 3 (podrozdział 3.9), rozdział 4 (wizualizacja i analiza opisowa, skrypt `04_eda_wizualizacje.R`), rozdział 6 (podsumowanie i wnioski końcowe) |
 
 ### Sposób pracy z Git i GitHub
 
